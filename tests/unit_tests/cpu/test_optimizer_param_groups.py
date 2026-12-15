@@ -14,6 +14,9 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 import torch.nn as nn
+from torch.distributed.algorithms._checkpoint.checkpoint_wrapper import (
+    checkpoint_wrapper,
+)
 from torch.distributed.device_mesh import init_device_mesh
 from torchtitan.components.optimizer import (
     default_adamw,
@@ -503,6 +506,34 @@ class TestParamGroupConfig(unittest.TestCase):
             OptimizersContainer._build_param_groups(
                 model, config.param_groups, impl_kwargs
             )
+
+    def test_patterns_match_canonical_fqns_under_ac(self):
+        """Patterns match the checkpoint keys, which do not contain the
+        activation-checkpoint wrapper's ``_checkpoint_wrapped_module``."""
+        model = SimpleModel()
+        model.layers["0"] = checkpoint_wrapper(model.layers["0"])
+        self.assertIn(
+            "layers.0._checkpoint_wrapped_module.ff.weight",
+            dict(model.named_parameters()),
+        )
+        config = OptimizersContainer.Config(
+            param_groups=[
+                ParamGroupConfig(
+                    pattern=r"^layers\.0\.(?:attention|ff)\.weight$",
+                    optimizer_name="AdamW",
+                    optimizer_kwargs={"lr": 1e-3},
+                ),
+                _DEFAULT_ADAMW,
+            ],
+        )
+        impl_kwargs = OptimizersContainer._build_impl_kwargs(config)
+        groups_by_opt, _ = OptimizersContainer._build_param_groups(
+            model, config.param_groups, impl_kwargs
+        )
+        self.assertEqual(
+            groups_by_opt["AdamW"][0]["param_names"],
+            ["layers.0.attention.weight", "layers.0.ff.weight"],
+        )
 
     def test_allow_empty_skips_unmatched_group(self):
         """A group with allow_empty=True that matches nothing is dropped."""

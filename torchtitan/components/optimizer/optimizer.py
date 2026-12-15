@@ -58,8 +58,10 @@ class ParamGroupConfig:
     """
 
     pattern: str
-    """Regex pattern matched against parameter fully qualified names (FQNs).
-    E.g. '.*bias$', '.*norm.*', '.*\\.embed_tokens\\..*', '.*' (catch-all)"""
+    """Regex pattern matched against canonical parameter fully qualified names
+    (FQNs), i.e. the checkpoint keys without activation-checkpoint wrapper
+    prefixes. E.g. '.*bias$', '.*norm.*', '.*\\.embed_tokens\\..*', '.*'
+    (catch-all)"""
 
     optimizer_name: str
     """Optimizer type for this group."""
@@ -204,9 +206,10 @@ class OptimizersContainer(Optimizer, Stateful, Configurable, Generic[T]):
             params: list[nn.Parameter] = []
             param_names: list[str] = []
             for name, param in model.named_parameters():
-                if param.requires_grad and name not in claimed and pattern.search(name):
+                fqn = canonical_fqn(name)
+                if param.requires_grad and name not in claimed and pattern.search(fqn):
                     params.append(param)
-                    param_names.append(canonical_fqn(name))
+                    param_names.append(fqn)
                     claimed.add(name)
 
             if not params:
